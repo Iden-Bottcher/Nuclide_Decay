@@ -1,44 +1,49 @@
 {
-  "name": "Synthetic nuclide pathways for software demonstration only",
+  "name": "Simple uranium decay example",
   "version": "1.0",
   "nuclides": [
     {
-      "id": "Nuclide-A",
-      "atomic_mass_u": 10.0,
-      "half_life_s": null,
-      "decay_data_available": true,
-      "decay_modes": [],
-      "reaction_data_available": true,
-      "reactions": [
-        {
-          "channel": "capture",
-          "cross_section_barns": [
-            {"energy_mev": 0.001, "sigma_barns": 1.0},
-            {"energy_mev": 1.0, "sigma_barns": 1.0}
-          ],
-          "products": [{"nuclide": "Nuclide-B", "yield": 1.0}],
-          "energy_mev": 2.0
-        }
-      ]
-    },
-    {
-      "id": "Nuclide-B",
-      "atomic_mass_u": 10.0,
-      "half_life_s": 2.0,
+      "id": "U-235",
+      "atomic_mass_u": 235.0439299,
+      "half_life_s": 2.221e16,
       "decay_data_available": true,
       "decay_modes": [
         {
           "branch_fraction": 1.0,
-          "products": [{"nuclide": "Nuclide-C", "yield": 1.0}],
-          "energy_mev": 1.0
+          "products": [{"nuclide": "Th-231", "yield": 1.0}],
+          "energy_mev": 4.679
         }
       ],
       "reaction_data_available": true,
       "reactions": []
     },
     {
-      "id": "Nuclide-C",
-      "atomic_mass_u": 10.0,
+      "id": "Th-231",
+      "atomic_mass_u": 231.036304,
+      "half_life_s": null,
+      "decay_data_available": true,
+      "decay_modes": [],
+      "reaction_data_available": true,
+      "reactions": []
+    },
+    {
+      "id": "U-238",
+      "atomic_mass_u": 238.05078826,
+      "half_life_s": 1.409993568e17,
+      "decay_data_available": true,
+      "decay_modes": [
+        {
+          "branch_fraction": 1.0,
+          "products": [{"nuclide": "Th-234", "yield": 1.0}],
+          "energy_mev": 4.270
+        }
+      ],
+      "reaction_data_available": true,
+      "reactions": []
+    },
+    {
+      "id": "Th-234",
+      "atomic_mass_u": 234.043601,
       "half_life_s": null,
       "decay_data_available": true,
       "decay_modes": [],

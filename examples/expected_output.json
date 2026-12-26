@@ -1,28 +1,152 @@
 {
+  "assumptions": [
+    "First-pass educational estimate; not a neutron-transport calculation, reactor simulator, operating tool, or safety analysis.",
+    "Input mass fractions specify individual nuclides; elemental natural isotope abundances are not inferred.",
+    "Neutron spectrum values are absolute, bin-integrated fluxes in n/cm2/s at representative energies in MeV.",
+    "Cross sections are linearly interpolated only within their tabulated energy range; no extrapolation is performed.",
+    "Reported energy is dataset Q/decay energy released per event, not energy deposited as heat; escaping particles and neutrinos are not corrected.",
+    "All supported pathways are shown; no pathway or inventory filtering is applied.",
+    "The constant input neutron spectrum is applied only during irradiation; cooling is decay-only.",
+    "Constant pathway rates are propagated with a scaling-and-squaring Taylor matrix exponential; inventories are not filtered."
+  ],
+  "data_gaps": [],
   "dataset": {
-    "name": "Synthetic nuclide pathways for software demonstration only",
+    "name": "Simple uranium decay example",
     "version": "1.0"
   },
-  "expected_inventory_atoms": {
-    "reactor_exit": {
-      "Nuclide-A": 2.215421777444564e+23,
-      "Nuclide-B": 3.126403770681157e+23,
-      "Nuclide-C": 6.80315211874278e+22
+  "elapsed_time_s": {
+    "after_cooling": 3.0,
+    "reactor_exit": 1.0
+  },
+  "energy": {
+    "cooling": {
+      "complete": true,
+      "contributions": [
+        {
+          "energy_mev": 374137.9912880048,
+          "energy_mev_per_event": 4.679,
+          "events": 79961.10093780824,
+          "kind": "decay",
+          "nuclide": "U-235",
+          "process": "decay-1"
+        },
+        {
+          "energy_mev": 1008953.3438095498,
+          "energy_mev_per_event": 4.27,
+          "events": 236288.83929966038,
+          "kind": "decay",
+          "nuclide": "U-238",
+          "process": "decay-1"
+        }
+      ],
+      "total_energy_released_j": 2.2159566197811663e-07,
+      "total_energy_released_mev": 1383091.3350975546
     },
+    "irradiation": {
+      "complete": true,
+      "contributions": [
+        {
+          "energy_mev": 187068.9956440024,
+          "energy_mev_per_event": 4.679,
+          "events": 39980.55046890412,
+          "kind": "decay",
+          "nuclide": "U-235",
+          "process": "decay-1"
+        },
+        {
+          "energy_mev": 504476.6719047749,
+          "energy_mev_per_event": 4.27,
+          "events": 118144.41964983019,
+          "kind": "decay",
+          "nuclide": "U-238",
+          "process": "decay-1"
+        }
+      ],
+      "total_energy_released_j": 1.1079783098905831e-07,
+      "total_energy_released_mev": 691545.6675487773
+    },
+    "total_energy_released_j": 3.323934929671749e-07,
+    "total_energy_released_mev": 2074637.002646332
+  },
+  "estimate_type": "first-pass educational estimate",
+  "flowchart": "flowchart LR\n  n0[\"U-235\"]\n  n1[\"U-238\"]\n  n2[\"Th-231\"]\n  n3[\"Th-234\"]\n  n0 -->|decay-1| n2\n  n1 -->|decay-1| n3",
+  "inventory": {
     "after_cooling": {
-      "Nuclide-A": 2.215421777444564e+23,
-      "Nuclide-B": 1.563201885340578e+23,
-      "Nuclide-C": 2.2435170972148565e+23
+      "Th-231": {
+        "atoms": 119941.65140671236,
+        "mass_g": 4.601499191238304e-17,
+        "moles": 1.9916779794219285e-19
+      },
+      "Th-234": {
+        "atoms": 354433.25894949056,
+        "mass_g": 1.377464253072428e-16,
+        "moles": 5.885502731913735e-19
+      },
+      "U-235": {
+        "atoms": 1.2810670674546102e+21,
+        "mass_g": 0.49999999999999994,
+        "moles": 0.0021272619131782137
+      },
+      "U-238": {
+        "atoms": 2.403282830448545e+22,
+        "mass_g": 9.5,
+        "moles": 0.03990745029427949
+      }
+    },
+    "reactor_exit": {
+      "Th-231": {
+        "atoms": 39980.55046890412,
+        "mass_g": 1.5338330637461012e-17,
+        "moles": 6.638926598073094e-20
+      },
+      "Th-234": {
+        "atoms": 118144.41964983019,
+        "mass_g": 4.591547510241428e-17,
+        "moles": 1.9618342439712452e-19
+      },
+      "U-235": {
+        "atoms": 1.2810670674546105e+21,
+        "mass_g": 0.5,
+        "moles": 0.002127261913178214
+      },
+      "U-238": {
+        "atoms": 2.403282830448545e+22,
+        "mass_g": 9.5,
+        "moles": 0.03990745029427949
+      }
     }
   },
-  "energy_mev": {
-    "irradiation": 8.293753176985145e+23,
-    "cooling": 1.5632018853405784e+23,
-    "total": 9.856955062325724e+23
-  },
-  "modeled_pathways": [
-    {"from": "Nuclide-A", "process": "capture", "to": "Nuclide-B"},
-    {"from": "Nuclide-B", "process": "decay-1", "to": "Nuclide-C"}
+  "pathways": [
+    {
+      "energy_mev_per_event": 4.679,
+      "from": "U-235",
+      "kind": "decay",
+      "process": "decay-1",
+      "products": [
+        {
+          "nuclide": "Th-231",
+          "yield": 1.0
+        }
+      ],
+      "rate_s-1": 3.1208787958574756e-17
+    },
+    {
+      "energy_mev_per_event": 4.27,
+      "from": "U-238",
+      "kind": "decay",
+      "process": "decay-1",
+      "products": [
+        {
+          "nuclide": "Th-234",
+          "yield": 1.0
+        }
+      ],
+      "rate_s-1": 4.915959875924379e-18
+    }
   ],
-  "data_gaps": []
+  "units": {
+    "energy": "MeV and J",
+    "inventory": "atoms, mol, g",
+    "time": "s"
+  }
 }

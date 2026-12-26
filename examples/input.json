@@ -1,7 +1,8 @@
 {
   "sample_mass_g": 10.0,
   "mixture": [
-    {"nuclide": "Nuclide-A", "mass_fraction": 1.0}
+    {"nuclide": "U-235", "mass_fraction": 0.05},
+    {"nuclide": "U-238", "mass_fraction": 0.95}
   ],
   "neutron_spectrum": [
     {"energy_mev": 0.0253, "flux_n_cm2_s": 1e24}

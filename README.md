@@ -48,7 +48,10 @@ Example input:
 ```json
 {
   "sample_mass_g": 10.0,
-  "mixture": [{"nuclide": "Nuclide-A", "mass_fraction": 1.0}],
+  "mixture": [
+    {"nuclide": "U-235", "mass_fraction": 0.05},
+    {"nuclide": "U-238", "mass_fraction": 0.95}
+  ],
   "neutron_spectrum": [
     {"energy_mev": 0.0253, "flux_n_cm2_s": 1e24}
   ],
@@ -112,14 +115,12 @@ flux is held constant for irradiation and disabled for the cooling stage.
 
 ## Synthetic example and expected results
 
-`examples/dataset.json` deliberately labels its illustrative values synthetic.
-It demonstrates `Nuclide-A` converting to `Nuclide-B` under irradiation and
-`Nuclide-B` decaying to `Nuclide-C`; it is not a real nuclide dataset. The
-bundled input uses 10 g of `Nuclide-A`, 1 barn at a flux of 1e24 n/cm²/s for
-one second, then two seconds of cooling. Expected inventory and energy totals
-are in `examples/expected_output.json`. In particular, the reaction appears
-only in the irradiation energy contributions, `Nuclide-B` continues to decay
-during cooling, and the reported energy totals include both stages.
+`examples/dataset.json` is a deliberately simplified uranium decay example.
+It includes 5% `U-235` and 95% `U-238`, plus their direct daughter products
+`Th-231` and `Th-234`. It is not an evaluated nuclear dataset. The bundled
+input uses 10 g total and the documented 0.0253 MeV neutron spectrum for one
+second, followed by two seconds of decay-only cooling. Expected inventory and
+energy totals are in `examples/expected_output.json`.
 
 ## Handoff and known limitations
 
