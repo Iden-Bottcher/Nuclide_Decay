@@ -34,10 +34,18 @@ def _identifier(value, label):
 
 
 def _load_json(path):
+    def reject_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise InputError(f"duplicate JSON key: {key}")
+            result[key] = value
+        return result
+
     try:
         with open(path, encoding="utf-8") as source:
-            return json.load(source)
-    except (OSError, json.JSONDecodeError) as error:
+            return json.load(source, object_pairs_hook=reject_duplicate_keys)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise InputError(f"cannot read JSON file {path}: {error}") from error
 
 
@@ -159,6 +167,8 @@ def _validate_input(data, nuclides):
         previous_energy = energy
     irradiation = _finite_number(data.get("irradiation_duration_s"), "irradiation_duration_s", 0)
     cooling = _finite_number(data.get("cooling_duration_s"), "cooling_duration_s", 0)
+    if not math.isfinite(irradiation + cooling):
+        raise InputError("irradiation and cooling durations have a non-finite sum")
     return mass, fractions, spectrum, irradiation, cooling
 
 
@@ -196,10 +206,12 @@ def _build_network(initial, nuclides, spectrum):
                     "products": mode["products"],
                     "energy_mev_per_event": mode.get("energy_mev"),
                 }
-                pathways.append(pathway)
-                _add_products(pathway, nuclides, known, order, gaps)
-                if pathway["energy_mev_per_event"] is None:
-                    gaps.append(f"{parent} {pathway['process']} energy not modeled due to missing data")
+                if _add_products(pathway, nuclides, known, order, gaps):
+                    pathways.append(pathway)
+                    if pathway["energy_mev_per_event"] is None:
+                        gaps.append(
+                            f"{parent} {pathway['process']} energy not modeled due to missing data"
+                        )
 
         if not record["reaction_data_available"]:
             gaps.append(f"{parent} neutron-induced pathways not modeled due to missing data")
@@ -231,23 +243,33 @@ def _build_network(initial, nuclides, spectrum):
                 "products": reaction["products"],
                 "energy_mev_per_event": reaction.get("energy_mev"),
             }
-            pathways.append(pathway)
-            _add_products(pathway, nuclides, known, order, gaps)
-            if pathway["energy_mev_per_event"] is None:
-                gaps.append(f"{parent} ({reaction['channel']}) energy not modeled due to missing data")
+            if _add_products(pathway, nuclides, known, order, gaps):
+                pathways.append(pathway)
+                if pathway["energy_mev_per_event"] is None:
+                    gaps.append(
+                        f"{parent} ({reaction['channel']}) energy not modeled due to missing data"
+                    )
     return order, pathways, sorted(set(gaps))
 
 
 def _add_products(pathway, nuclides, known, order, gaps):
+    unknown_products = [
+        product["nuclide"]
+        for product in pathway["products"]
+        if product["yield"] > 0 and product["nuclide"] not in nuclides
+    ]
+    for name in unknown_products:
+        gaps.append(
+            f"{pathway['parent']} {pathway['process']} product {name} not modeled due to missing data"
+        )
+    if unknown_products:
+        return False
     for product in pathway["products"]:
         name = product["nuclide"]
-        if name not in nuclides:
-            gaps.append(
-                f"{pathway['parent']} {pathway['process']} product {name} not modeled due to missing data"
-            )
-        elif product["yield"] > 0 and name not in known:
+        if product["yield"] > 0 and name not in known:
             known.add(name)
             order.append(name)
+    return True
 
 
 def _matrix_multiply(left, right):

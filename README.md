@@ -25,6 +25,7 @@ python3 -m unittest discover -s tests -v
 The CLI writes JSON to standard output and returns exit status 2 with an error
 on invalid input or dataset. `examples/expected_output.json` records key
 expected values from the bundled example's complete output.
+Malformed UTF-8 and duplicate JSON object keys are rejected.
 
 ## Input specification
 
@@ -84,7 +85,9 @@ input bins of flux × interpolated cross section, with 1 barn = 1e-24 cm².
 Pathways with unsupported cross-section energy ranges, unavailable decay or
 reaction records, unrecognized products, or missing energy are listed in
 `data_gaps`. Missing energy does not disable inventory production, but makes
-the corresponding stage energy summary incomplete.
+the corresponding stage energy summary incomplete. A pathway with an unknown
+positive-yield product is omitted as a whole, so it does not consume its parent
+or add an energy contribution.
 
 ## Results and conventions
 

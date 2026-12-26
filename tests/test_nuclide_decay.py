@@ -1,6 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
 
-from nuclide_decay import InputError, calculate
+from nuclide_decay import InputError, _load_json, calculate
 
 
 def make_dataset():
@@ -173,6 +175,64 @@ class NuclideDecayTests(unittest.TestCase):
 
         self.assertFalse(any(path["kind"] == "reaction" for path in result["pathways"]))
         self.assertTrue(any("missing cross-section data" in gap for gap in result["data_gaps"]))
+
+    def test_unknown_product_omits_the_entire_pathway(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reactions"][0]["products"] = [
+            {"nuclide": "Missing-Nuclide", "yield": 1}
+        ]
+
+        result = calculate(make_input(), dataset)
+
+        initial_atoms = 6.02214076e23
+        self.assertAlmostEqual(
+            result["inventory"]["reactor_exit"]["A"]["atoms"],
+            initial_atoms,
+            delta=initial_atoms * 1e-12,
+        )
+        self.assertFalse(result["pathways"])
+        self.assertEqual(result["energy"]["irradiation"]["contributions"], [])
+        self.assertTrue(any("Missing-Nuclide" in gap for gap in result["data_gaps"]))
+
+    def test_unknown_decay_product_does_not_deplete_parent(self):
+        dataset = make_dataset()
+        dataset["nuclides"][1]["decay_modes"][0]["products"] = [
+            {"nuclide": "Missing-Nuclide", "yield": 1}
+        ]
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["neutron_spectrum"][0]["flux_n_cm2_s"] = 0
+        input_data["irradiation_duration_s"] = 0
+
+        result = calculate(input_data, dataset)
+
+        initial_atoms = 6.02214076e23
+        self.assertAlmostEqual(
+            result["inventory"]["after_cooling"]["B"]["atoms"],
+            initial_atoms,
+            delta=initial_atoms * 1e-12,
+        )
+        self.assertFalse(result["pathways"])
+        self.assertTrue(any("Missing-Nuclide" in gap for gap in result["data_gaps"]))
+
+    def test_json_loader_rejects_duplicate_keys_and_invalid_utf8(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_text('{"sample_mass_g": 1, "sample_mass_g": 2}', encoding="utf-8")
+            with self.assertRaisesRegex(InputError, "duplicate JSON key"):
+                _load_json(path)
+
+            path.write_bytes(b"\xff")
+            with self.assertRaisesRegex(InputError, "cannot read JSON file"):
+                _load_json(path)
+
+    def test_sum_of_durations_must_remain_finite(self):
+        input_data = make_input()
+        input_data["irradiation_duration_s"] = 1e308
+        input_data["cooling_duration_s"] = 1e308
+
+        with self.assertRaisesRegex(InputError, "non-finite sum"):
+            calculate(input_data, make_dataset())
 
     def test_decay_branching_splits_inventory_and_energy_by_branch(self):
         dataset = make_dataset()
