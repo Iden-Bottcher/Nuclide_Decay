@@ -1,0 +1,179 @@
+import unittest
+
+from nuclide_decay import InputError, calculate
+
+
+def make_dataset():
+    return {
+        "name": "unit-test synthetic data",
+        "version": "1",
+        "nuclides": [
+            {
+                "id": "A",
+                "atomic_mass_u": 10,
+                "half_life_s": None,
+                "decay_data_available": True,
+                "decay_modes": [],
+                "reaction_data_available": True,
+                "reactions": [
+                    {
+                        "channel": "capture",
+                        "cross_section_barns": [
+                            {"energy_mev": 0.1, "sigma_barns": 1.0},
+                            {"energy_mev": 1.0, "sigma_barns": 1.0},
+                        ],
+                        "products": [{"nuclide": "B", "yield": 1}],
+                        "energy_mev": 2.0,
+                    }
+                ],
+            },
+            {
+                "id": "B",
+                "atomic_mass_u": 10,
+                "half_life_s": 2,
+                "decay_data_available": True,
+                "decay_modes": [
+                    {"branch_fraction": 1, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 1}
+                ],
+                "reaction_data_available": True,
+                "reactions": [],
+            },
+            {
+                "id": "C",
+                "atomic_mass_u": 10,
+                "half_life_s": None,
+                "decay_data_available": True,
+                "decay_modes": [],
+                "reaction_data_available": True,
+                "reactions": [],
+            },
+        ],
+    }
+
+
+def make_input():
+    return {
+        "sample_mass_g": 10,
+        "mixture": [{"nuclide": "A", "mass_fraction": 1}],
+        "neutron_spectrum": [{"energy_mev": 0.5, "flux_n_cm2_s": 1e24}],
+        "irradiation_duration_s": 1,
+        "cooling_duration_s": 1,
+    }
+
+
+class NuclideDecayTests(unittest.TestCase):
+    def test_decay_chain_and_energy_are_accounted_once_per_stage(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reactions"] = []
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["neutron_spectrum"][0]["flux_n_cm2_s"] = 0
+        input_data["irradiation_duration_s"] = 0
+        input_data["cooling_duration_s"] = 2
+
+        result = calculate(input_data, dataset)
+
+        initial_atoms = 10 / 10 * 6.02214076e23
+        self.assertAlmostEqual(result["inventory"]["reactor_exit"]["B"]["atoms"], initial_atoms)
+        self.assertAlmostEqual(
+            result["inventory"]["after_cooling"]["B"]["atoms"],
+            initial_atoms / 2,
+            delta=initial_atoms * 1e-12,
+        )
+        self.assertAlmostEqual(
+            result["inventory"]["after_cooling"]["C"]["atoms"],
+            initial_atoms / 2,
+            delta=initial_atoms * 1e-12,
+        )
+        decay = result["energy"]["cooling"]["contributions"][0]
+        self.assertAlmostEqual(decay["events"], initial_atoms / 2, delta=initial_atoms * 1e-12)
+        self.assertAlmostEqual(decay["energy_mev"], initial_atoms / 2)
+
+    def test_reaction_occurs_during_irradiation_but_not_cooling(self):
+        input_data = make_input()
+        input_data["irradiation_duration_s"] = 1
+        input_data["cooling_duration_s"] = 3
+        result = calculate(input_data, make_dataset())
+
+        exit_inventory = result["inventory"]["reactor_exit"]
+        final_inventory = result["inventory"]["after_cooling"]
+        self.assertGreater(exit_inventory["B"]["atoms"], 0)
+        self.assertGreater(exit_inventory["C"]["atoms"], 0)
+        self.assertAlmostEqual(final_inventory["A"]["atoms"], exit_inventory["A"]["atoms"])
+        self.assertAlmostEqual(
+            final_inventory["B"]["atoms"],
+            exit_inventory["B"]["atoms"] * 2 ** (-3 / 2),
+            delta=exit_inventory["B"]["atoms"] * 1e-12,
+        )
+        reaction = next(item for item in result["energy"]["irradiation"]["contributions"] if item["kind"] == "reaction")
+        self.assertAlmostEqual(reaction["energy_mev"], reaction["events"] * 2)
+        self.assertFalse(any(item["kind"] == "reaction" for item in result["energy"]["cooling"]["contributions"]))
+        self.assertIn("-->|capture|", result["flowchart"])
+
+    def test_mass_fractions_must_sum_to_one(self):
+        input_data = make_input()
+        input_data["mixture"][0]["mass_fraction"] = 0.9
+        with self.assertRaisesRegex(InputError, "must sum to one"):
+            calculate(input_data, make_dataset())
+
+    def test_missing_data_is_reported_and_not_added_to_network(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reaction_data_available"] = False
+        result = calculate(make_input(), dataset)
+
+        self.assertTrue(any("A neutron-induced pathways not modeled due to missing data" in gap for gap in result["data_gaps"]))
+        self.assertEqual([path["from"] for path in result["pathways"]], [])
+        self.assertNotIn("B", result["inventory"]["reactor_exit"])
+
+    def test_energy_totals_include_irradiation_and_cooling(self):
+        result = calculate(make_input(), make_dataset())
+        irradiation_total = result["energy"]["irradiation"]["total_energy_released_mev"]
+        cooling_total = result["energy"]["cooling"]["total_energy_released_mev"]
+        self.assertAlmostEqual(
+            result["energy"]["total_energy_released_mev"],
+            irradiation_total + cooling_total,
+        )
+        for stage in ("irradiation", "cooling"):
+            reported = result["energy"][stage]
+            self.assertAlmostEqual(
+                reported["total_energy_released_j"],
+                reported["total_energy_released_mev"] * 1.602176634e-13,
+            )
+            self.assertTrue(reported["complete"])
+
+    def test_spectrum_requires_absolute_flux_and_valid_bins(self):
+        input_data = make_input()
+        input_data["neutron_spectrum"] = [{"energy_mev": 0.5}]
+        with self.assertRaisesRegex(InputError, "flux_n_cm2_s"):
+            calculate(input_data, make_dataset())
+
+        input_data = make_input()
+        input_data["neutron_spectrum"] = [
+            {"energy_mev": 0.5, "flux_n_cm2_s": 1},
+            {"energy_mev": 0.5, "flux_n_cm2_s": 1},
+        ]
+        with self.assertRaisesRegex(InputError, "strictly increasing"):
+            calculate(input_data, make_dataset())
+
+    def test_missing_energy_is_a_gap_and_marks_summary_incomplete(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reactions"][0].pop("energy_mev")
+        result = calculate(make_input(), dataset)
+
+        self.assertFalse(result["energy"]["irradiation"]["complete"])
+        self.assertTrue(any("energy not modeled due to missing data" in gap for gap in result["data_gaps"]))
+
+    def test_unusable_cross_section_range_is_reported_not_extrapolated(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reactions"][0]["cross_section_barns"] = [
+            {"energy_mev": 2, "sigma_barns": 1},
+            {"energy_mev": 3, "sigma_barns": 1},
+        ]
+        result = calculate(make_input(), dataset)
+
+        self.assertFalse(any(path["kind"] == "reaction" for path in result["pathways"]))
+        self.assertTrue(any("missing cross-section data" in gap for gap in result["data_gaps"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
