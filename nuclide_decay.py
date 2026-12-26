@@ -151,6 +151,8 @@ def _validate_input(data, nuclides):
         if not isinstance(point, dict):
             raise InputError("each neutron spectrum bin must be an object")
         energy = _finite_number(point.get("energy_mev"), "spectrum energy_mev", 0)
+        if energy == 0:
+            raise InputError("spectrum energy_mev must be greater than zero")
         _finite_number(point.get("flux_n_cm2_s"), "spectrum flux_n_cm2_s", 0)
         if energy <= previous_energy:
             raise InputError("spectrum energies must be strictly increasing")
@@ -263,6 +265,8 @@ def _matrix_multiply(left, right):
 def _matrix_exponential(matrix):
     size = len(matrix)
     norm = max((sum(abs(value) for value in row) for row in matrix), default=0.0)
+    if not math.isfinite(norm):
+        raise InputError("pathway rates are too large for a finite calculation")
     if norm == 0:
         return [[1.0 if row == column else 0.0 for column in range(size)] for row in range(size)]
     scaling = max(0, math.ceil(math.log2(norm / 0.5))) if norm > 0.5 else 0
@@ -284,6 +288,8 @@ def _matrix_exponential(matrix):
         raise ArithmeticError("matrix exponential did not converge")
     for _ in range(scaling):
         result = _matrix_multiply(result, result)
+        if any(not math.isfinite(value) for row in result for value in row):
+            raise InputError("pathway rates and duration produce a non-finite result")
     return result
 
 
@@ -322,6 +328,8 @@ def _propagate(inventory, nuclides, pathways, duration, enabled_kinds):
             sum(exponential[row][column] * vector[column] for column in range(size))
             for row in range(size)
         ]
+    if any(not math.isfinite(value) for value in vector):
+        raise InputError("pathway rates and duration produce a non-finite inventory or energy")
 
     inventory_scale = max((abs(value) for value in inventory.values()), default=0.0)
     for index in range(count):
@@ -363,9 +371,16 @@ def _flowchart(order, pathways):
     indexes = {name: index for index, name in enumerate(order)}
     for pathway in pathways:
         targets = [p["nuclide"] for p in pathway["products"] if p["nuclide"] in indexes]
+        label = (
+            pathway["process"].replace("&", "&amp;")
+            .replace("|", "&#124;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\n", " ")
+        )
         for target in targets:
             lines.append(
-                f"  n{indexes[pathway['parent']]} -->|{pathway['process']}| n{indexes[target]}"
+                f"  n{indexes[pathway['parent']]} -->|{label}| n{indexes[target]}"
             )
     return "\n".join(lines)
 
@@ -378,6 +393,8 @@ def calculate(input_data, dataset):
         name: sample_mass * fractions[name] / nuclides[name]["atomic_mass_u"] * AVOGADRO
         for name in fractions
     }
+    if any(not math.isfinite(amount) for amount in inventory.values()):
+        raise InputError("sample mass produces a non-finite initial inventory")
     for name in order:
         inventory.setdefault(name, 0.0)
 
@@ -405,7 +422,14 @@ def calculate(input_data, dataset):
         "Reported energy is dataset Q/decay energy released per event, not energy deposited as heat; escaping particles and neutrinos are not corrected.",
         "All supported pathways are shown; no pathway or inventory filtering is applied.",
         "The constant input neutron spectrum is applied only during irradiation; cooling is decay-only.",
+        "Constant pathway rates are propagated with a scaling-and-squaring Taylor matrix exponential; inventories are not filtered.",
     ]
+    irradiation_summary = energy_summary(irradiation_energy)
+    cooling_summary = energy_summary(cooling_energy)
+    total_energy_mev = (
+        irradiation_summary["total_energy_released_mev"]
+        + cooling_summary["total_energy_released_mev"]
+    )
     return {
         "estimate_type": "first-pass educational estimate",
         "dataset": {"name": dataset["name"], "version": dataset["version"]},
@@ -428,12 +452,10 @@ def calculate(input_data, dataset):
         ],
         "flowchart": _flowchart(order, pathways),
         "energy": {
-            "irradiation": energy_summary(irradiation_energy),
-            "cooling": energy_summary(cooling_energy),
-            "total_energy_released_mev": (
-                energy_summary(irradiation_energy)["total_energy_released_mev"]
-                + energy_summary(cooling_energy)["total_energy_released_mev"]
-            ),
+            "irradiation": irradiation_summary,
+            "cooling": cooling_summary,
+            "total_energy_released_mev": total_energy_mev,
+            "total_energy_released_j": total_energy_mev * MEV_TO_J,
         },
         "data_gaps": gaps,
         "assumptions": assumptions,

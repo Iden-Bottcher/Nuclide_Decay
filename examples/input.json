@@ -1,0 +1,11 @@
+{
+  "sample_mass_g": 10.0,
+  "mixture": [
+    {"nuclide": "Nuclide-A", "mass_fraction": 1.0}
+  ],
+  "neutron_spectrum": [
+    {"energy_mev": 0.0253, "flux_n_cm2_s": 1e24}
+  ],
+  "irradiation_duration_s": 1.0,
+  "cooling_duration_s": 2.0
+}

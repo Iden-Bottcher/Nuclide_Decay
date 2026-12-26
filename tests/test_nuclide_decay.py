@@ -174,6 +174,67 @@ class NuclideDecayTests(unittest.TestCase):
         self.assertFalse(any(path["kind"] == "reaction" for path in result["pathways"]))
         self.assertTrue(any("missing cross-section data" in gap for gap in result["data_gaps"]))
 
+    def test_decay_branching_splits_inventory_and_energy_by_branch(self):
+        dataset = make_dataset()
+        dataset["nuclides"][1]["decay_modes"] = [
+            {"branch_fraction": 0.25, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 2},
+            {"branch_fraction": 0.75, "products": [{"nuclide": "D", "yield": 1}], "energy_mev": 4},
+        ]
+        dataset["nuclides"].append({
+            "id": "D",
+            "atomic_mass_u": 10,
+            "half_life_s": None,
+            "decay_data_available": True,
+            "decay_modes": [],
+            "reaction_data_available": True,
+            "reactions": [],
+        })
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["neutron_spectrum"][0]["flux_n_cm2_s"] = 0
+        input_data["irradiation_duration_s"] = 0
+        input_data["cooling_duration_s"] = 2
+
+        result = calculate(input_data, dataset)
+        initial_atoms = 6.02214076e23
+        final = result["inventory"]["after_cooling"]
+
+        self.assertAlmostEqual(
+            final["B"]["atoms"], initial_atoms / 2, delta=initial_atoms * 1e-12
+        )
+        self.assertAlmostEqual(
+            final["C"]["atoms"], initial_atoms / 8, delta=initial_atoms * 1e-12
+        )
+        self.assertAlmostEqual(
+            final["D"]["atoms"], 3 * initial_atoms / 8, delta=initial_atoms * 1e-12
+        )
+        branch_energy = result["energy"]["cooling"]["contributions"]
+        self.assertAlmostEqual(
+            branch_energy[0]["energy_mev"],
+            initial_atoms * 0.5 * 0.25 * 2,
+            delta=initial_atoms * 1e-12,
+        )
+        self.assertAlmostEqual(
+            branch_energy[1]["energy_mev"],
+            initial_atoms * 0.5 * 0.75 * 4,
+            delta=initial_atoms * 1e-12,
+        )
+
+    def test_stiff_decay_remains_stable_over_many_half_lives(self):
+        dataset = make_dataset()
+        dataset["nuclides"][1]["half_life_s"] = 1e-6
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["neutron_spectrum"][0]["flux_n_cm2_s"] = 0
+        input_data["irradiation_duration_s"] = 0
+        input_data["cooling_duration_s"] = 1000
+
+        result = calculate(input_data, dataset)
+        final = result["inventory"]["after_cooling"]
+
+        self.assertEqual(final["B"]["atoms"], 0)
+        self.assertAlmostEqual(final["C"]["atoms"], 6.02214076e23, delta=6.02214076e11)
+
 
 if __name__ == "__main__":
     unittest.main()

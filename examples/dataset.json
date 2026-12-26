@@ -1,0 +1,49 @@
+{
+  "name": "Synthetic nuclide pathways for software demonstration only",
+  "version": "1.0",
+  "nuclides": [
+    {
+      "id": "Nuclide-A",
+      "atomic_mass_u": 10.0,
+      "half_life_s": null,
+      "decay_data_available": true,
+      "decay_modes": [],
+      "reaction_data_available": true,
+      "reactions": [
+        {
+          "channel": "capture",
+          "cross_section_barns": [
+            {"energy_mev": 0.001, "sigma_barns": 1.0},
+            {"energy_mev": 1.0, "sigma_barns": 1.0}
+          ],
+          "products": [{"nuclide": "Nuclide-B", "yield": 1.0}],
+          "energy_mev": 2.0
+        }
+      ]
+    },
+    {
+      "id": "Nuclide-B",
+      "atomic_mass_u": 10.0,
+      "half_life_s": 2.0,
+      "decay_data_available": true,
+      "decay_modes": [
+        {
+          "branch_fraction": 1.0,
+          "products": [{"nuclide": "Nuclide-C", "yield": 1.0}],
+          "energy_mev": 1.0
+        }
+      ],
+      "reaction_data_available": true,
+      "reactions": []
+    },
+    {
+      "id": "Nuclide-C",
+      "atomic_mass_u": 10.0,
+      "half_life_s": null,
+      "decay_data_available": true,
+      "decay_modes": [],
+      "reaction_data_available": true,
+      "reactions": []
+    }
+  ]
+}
