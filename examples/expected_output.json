@@ -1,0 +1,28 @@
+{
+  "dataset": {
+    "name": "Synthetic nuclide pathways for software demonstration only",
+    "version": "1.0"
+  },
+  "expected_inventory_atoms": {
+    "reactor_exit": {
+      "Nuclide-A": 2.215421777444564e+23,
+      "Nuclide-B": 3.126403770681157e+23,
+      "Nuclide-C": 6.80315211874278e+22
+    },
+    "after_cooling": {
+      "Nuclide-A": 2.215421777444564e+23,
+      "Nuclide-B": 1.563201885340578e+23,
+      "Nuclide-C": 2.2435170972148565e+23
+    }
+  },
+  "energy_mev": {
+    "irradiation": 8.293753176985145e+23,
+    "cooling": 1.5632018853405784e+23,
+    "total": 9.856955062325724e+23
+  },
+  "modeled_pathways": [
+    {"from": "Nuclide-A", "process": "capture", "to": "Nuclide-B"},
+    {"from": "Nuclide-B", "process": "decay-1", "to": "Nuclide-C"}
+  ],
+  "data_gaps": []
+}
