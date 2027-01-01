@@ -1,7 +1,14 @@
+import contextlib
+import copy
+import io
+import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import nuclide_decay
 from nuclide_decay import InputError, _load_json, calculate
 
 
@@ -35,7 +42,7 @@ def make_dataset():
                 "half_life_s": 2,
                 "decay_data_available": True,
                 "decay_modes": [
-                    {"branch_fraction": 1, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 1}
+                    {"type": "beta", "branch_fraction": 1, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 1}
                 ],
                 "reaction_data_available": True,
                 "reactions": [],
@@ -110,7 +117,7 @@ class NuclideDecayTests(unittest.TestCase):
         reaction = next(item for item in result["energy"]["irradiation"]["contributions"] if item["kind"] == "reaction")
         self.assertAlmostEqual(reaction["energy_mev"], reaction["events"] * 2)
         self.assertFalse(any(item["kind"] == "reaction" for item in result["energy"]["cooling"]["contributions"]))
-        self.assertIn("-->|capture|", result["flowchart"])
+        self.assertIn('capture:', result["flowchart"])
 
     def test_mass_fractions_must_sum_to_one(self):
         input_data = make_input()
@@ -237,8 +244,8 @@ class NuclideDecayTests(unittest.TestCase):
     def test_decay_branching_splits_inventory_and_energy_by_branch(self):
         dataset = make_dataset()
         dataset["nuclides"][1]["decay_modes"] = [
-            {"branch_fraction": 0.25, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 2},
-            {"branch_fraction": 0.75, "products": [{"nuclide": "D", "yield": 1}], "energy_mev": 4},
+            {"type": "beta", "branch_fraction": 0.25, "products": [{"nuclide": "C", "yield": 1}], "energy_mev": 2},
+            {"type": "alpha", "branch_fraction": 0.75, "products": [{"nuclide": "D", "yield": 1}], "energy_mev": 4},
         ]
         dataset["nuclides"].append({
             "id": "D",
@@ -294,6 +301,147 @@ class NuclideDecayTests(unittest.TestCase):
 
         self.assertEqual(final["B"]["atoms"], 0)
         self.assertAlmostEqual(final["C"]["atoms"], 6.02214076e23, delta=6.02214076e11)
+
+    def test_converging_pathways_share_node_and_total_stage_mass(self):
+        dataset = make_dataset()
+        a, b, _ = dataset["nuclides"]
+        a["reactions"][0]["products"] = [{"nuclide": "C", "yield": 1}]
+        b["half_life_s"] = None
+        b["decay_modes"] = []
+        b["reactions"] = [copy.deepcopy(a["reactions"][0])]
+        for point in b["reactions"][0]["cross_section_barns"]:
+            point["sigma_barns"] = 2
+        input_data = make_input()
+        input_data["mixture"] = [
+            {"nuclide": "A", "mass_fraction": 0.5},
+            {"nuclide": "B", "mass_fraction": 0.5},
+        ]
+        result = calculate(input_data, dataset)
+        chart = result["flowcharts"]["irradiation"]
+
+        mass = 5 * (1 - math.exp(-1)) + 5 * (1 - math.exp(-2))
+        self.assertIn(f'n2["C<br/>{mass:.8g} g"]', chart)
+        self.assertEqual(chart.count('["C<br/>'), 1)
+        self.assertIn('n0 -->|"capture: 63.212056%; yield 1"| n2', chart)
+        self.assertIn('n1 -->|"capture: 86.466472%; yield 1"| n2', chart)
+        self.assertNotIn("-->", result["flowcharts"]["cooling"])
+
+    def test_percentages_use_stage_available_atoms_and_cooling_inventory(self):
+        dataset = make_dataset()
+        dataset["nuclides"][0]["reactions"] = []
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["irradiation_duration_s"] = 0
+        input_data["cooling_duration_s"] = 2
+        result = calculate(input_data, dataset)
+
+        self.assertIn("beta decay: 0%; yield 1", result["flowcharts"]["irradiation"])
+        self.assertIn('beta decay: 50%; yield 1', result["flowcharts"]["cooling"])
+        self.assertIn('["B<br/>5 g"]', result["flowcharts"]["cooling"])
+        self.assertIn('["C<br/>5 g"]', result["flowcharts"]["cooling"])
+
+        input_data["mixture"] = [
+            {"nuclide": "A", "mass_fraction": 1},
+            {"nuclide": "B", "mass_fraction": 0},
+        ]
+        chart = calculate(input_data, dataset)["flowcharts"]["cooling"]
+        self.assertIn("beta decay: N/A; yield 1", chart)
+
+    def test_duplicate_channels_and_multi_product_yields_keep_distinct_events(self):
+        dataset = make_dataset()
+        a, b, _ = dataset["nuclides"]
+        b["half_life_s"] = None
+        b["decay_modes"] = []
+        first = a["reactions"][0]
+        first["products"] = [{"nuclide": "B", "yield": 2}, {"nuclide": "C", "yield": 1}]
+        second = copy.deepcopy(first)
+        second["products"] = []
+        for point in second["cross_section_barns"]:
+            point["sigma_barns"] = 2
+        a["reactions"].append(second)
+        chart = calculate(make_input(), dataset)["flowcharts"]["irradiation"]
+
+        self.assertIn('capture: 31.673764%; yield 2', chart)
+        self.assertIn('capture: 31.673764%; yield 1', chart)
+        self.assertIn('capture: 63.347529%"| s1', chart)
+        self.assertIn('s1["Untracked sink"]', chart)
+
+    def test_recycled_atoms_are_included_in_stage_availability(self):
+        dataset = make_dataset()
+        b = dataset["nuclides"][1]
+        b["decay_modes"] = [
+            {"type": "recycle", "branch_fraction": 0.5,
+             "products": [{"nuclide": "B", "yield": 0.5}], "energy_mev": 1},
+            {"type": "sink", "branch_fraction": 0.5, "products": [], "energy_mev": 1},
+        ]
+        input_data = make_input()
+        input_data["mixture"] = [{"nuclide": "B", "mass_fraction": 1}]
+        input_data["irradiation_duration_s"] = 0
+        input_data["cooling_duration_s"] = 2
+        result = calculate(input_data, dataset)
+        events = result["energy"]["cooling"]["contributions"][0]["events"]
+        available = 6.02214076e23 + 0.5 * events
+        percentage = f"{events / available * 100:.8g}%"
+        self.assertIn(f"recycle decay: {percentage}; yield 0.5", result["flowcharts"]["cooling"])
+        self.assertIn(f"sink decay: {percentage}", result["flowcharts"]["cooling"])
+
+    def test_intermediate_percentage_includes_atoms_produced_during_stage(self):
+        result = calculate(make_input(), make_dataset())
+        contributions = result["energy"]["irradiation"]["contributions"]
+        events = {item["nuclide"]: item["events"] for item in contributions}
+        percentage = f"{events['B'] / events['A'] * 100:.8g}%"
+        self.assertIn(f"beta decay: {percentage}; yield 1", result["flowcharts"]["irradiation"])
+
+    def test_decay_type_is_required_and_labels_are_escaped(self):
+        dataset = make_dataset()
+        mode = dataset["nuclides"][1]["decay_modes"][0]
+        del mode["type"]
+        with self.assertRaisesRegex(InputError, "decay mode type"):
+            calculate(make_input(), dataset)
+        mode["type"] = "  "
+        with self.assertRaisesRegex(InputError, "decay mode type"):
+            calculate(make_input(), dataset)
+        mode["type"] = 'beta | "<x>"'
+        chart = calculate(make_input(), dataset)["flowcharts"]["irradiation"]
+        self.assertIn("beta &#124; &quot;&lt;x&gt;&quot; decay:", chart)
+
+    def test_cli_writes_both_charts_replaces_file_and_reports_gaps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            input_path = path / "input.json"
+            dataset_path = path / "dataset.json"
+            output_path = path / "flowcharts.md"
+            input_path.write_text(json.dumps(make_input()), encoding="utf-8")
+            dataset = make_dataset()
+            dataset["nuclides"][0]["reaction_data_available"] = False
+            dataset_path.write_text(json.dumps(dataset), encoding="utf-8")
+            output_path.write_text("old output", encoding="utf-8")
+            errors = io.StringIO()
+            with mock.patch.object(nuclide_decay, "__file__", str(path / "nuclide_decay.py")):
+                with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    code = nuclide_decay.main(["--input", str(input_path), "--dataset", str(dataset_path)])
+            self.assertEqual(code, 0)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("data gap:", errors.getvalue())
+            output = output_path.read_text(encoding="utf-8")
+            self.assertEqual(output.count("```mermaid"), 2)
+            self.assertIn("## Irradiation", output)
+            self.assertIn("## Cooling", output)
+            self.assertNotIn("old output", output)
+
+    def test_cli_reports_output_write_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            input_path = path / "input.json"
+            dataset_path = path / "dataset.json"
+            input_path.write_text(json.dumps(make_input()), encoding="utf-8")
+            dataset_path.write_text(json.dumps(make_dataset()), encoding="utf-8")
+            errors = io.StringIO()
+            with mock.patch.object(nuclide_decay, "__file__", str(path / "missing" / "nuclide_decay.py")):
+                with contextlib.redirect_stderr(errors):
+                    code = nuclide_decay.main(["--input", str(input_path), "--dataset", str(dataset_path)])
+            self.assertEqual(code, 2)
+            self.assertIn("error:", errors.getvalue())
 
 
 if __name__ == "__main__":

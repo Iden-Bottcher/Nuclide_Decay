@@ -2,8 +2,10 @@
 """Educational nuclide inventory estimator for a prescribed neutron field."""
 
 import argparse
+import html
 import json
 import math
+from pathlib import Path
 import re
 import sys
 
@@ -77,14 +79,17 @@ def _validate_dataset(dataset):
         for key in ("decay_modes", "reactions"):
             if not isinstance(record.get(key), list):
                 raise InputError(f"{name} {key} must be a list")
+        for mode in record["decay_modes"]:
+            if not isinstance(mode, dict):
+                raise InputError(f"{name} decay modes must be objects")
+            if not isinstance(mode.get("type"), str) or not mode["type"].strip():
+                raise InputError(f"{name} decay mode type must be a non-empty string")
         if record["decay_data_available"] and half_life is not None:
             modes = record["decay_modes"]
             if not modes:
                 raise InputError(f"{name} has a half-life but no decay modes")
             branches = []
             for mode in modes:
-                if not isinstance(mode, dict):
-                    raise InputError(f"{name} decay modes must be objects")
                 branches.append(_finite_number(mode.get("branch_fraction"), f"{name} branch_fraction", 0))
                 _validate_products(mode, name)
                 _validate_optional_energy(mode, name)
@@ -197,10 +202,10 @@ def _build_network(initial, nuclides, spectrum):
             gaps.append(f"{parent} decay pathways not modeled due to missing data")
         elif half_life is not None:
             decay_constant = math.log(2) / half_life
-            for index, mode in enumerate(record["decay_modes"], 1):
+            for mode in record["decay_modes"]:
                 pathway = {
                     "parent": parent,
-                    "process": f"decay-{index}",
+                    "process": mode["type"],
                     "kind": "decay",
                     "rate_s-1": decay_constant * mode["branch_fraction"],
                     "products": mode["products"],
@@ -317,7 +322,7 @@ def _matrix_exponential(matrix):
 
 def _propagate(inventory, nuclides, pathways, duration, enabled_kinds):
     active = [
-        pathway for pathway in pathways
+        (index, pathway) for index, pathway in enumerate(pathways)
         if pathway["kind"] in enabled_kinds
         and (pathway["kind"] != "reaction" or nuclides[pathway["parent"]]["reaction_data_available"])
     ]
@@ -326,7 +331,7 @@ def _propagate(inventory, nuclides, pathways, duration, enabled_kinds):
     count = len(names)
     size = count + 2 * len(active)
     matrix = [[0.0] * size for _ in range(size)]
-    for pathway_index, pathway in enumerate(active):
+    for pathway_index, (_, pathway) in enumerate(active):
         parent_index = indexes[pathway["parent"]]
         rate = pathway["rate_s-1"]
         matrix[parent_index][parent_index] -= rate
@@ -360,8 +365,10 @@ def _propagate(inventory, nuclides, pathways, duration, enabled_kinds):
                 raise ArithmeticError("numerical propagation produced a negative inventory")
             vector[index] = 0.0
     contributions = []
-    for index, pathway in enumerate(active):
+    events = [0.0] * len(pathways)
+    for index, (pathway_index, pathway) in enumerate(active):
         event_count = vector[count + 2 * index]
+        events[pathway_index] = max(event_count, 0.0)
         energy = pathway["energy_mev_per_event"]
         contributions.append({
             "nuclide": pathway["parent"],
@@ -371,7 +378,7 @@ def _propagate(inventory, nuclides, pathways, duration, enabled_kinds):
             "energy_mev_per_event": energy,
             "energy_mev": max(vector[count + 2 * index + 1], 0.0) if energy is not None else None,
         })
-    return {name: vector[index] for name, index in indexes.items()}, contributions
+    return {name: vector[index] for name, index in indexes.items()}, contributions, events
 
 
 def _inventory_report(inventory, nuclides):
@@ -385,24 +392,48 @@ def _inventory_report(inventory, nuclides):
     }
 
 
-def _flowchart(order, pathways):
+def _flowchart(order, pathways, starting_inventory, ending_inventory, nuclides, events, enabled_kinds):
+    available = {name: [starting_inventory[name]] for name in order}
+    for pathway, count in zip(pathways, events):
+        if pathway["kind"] in enabled_kinds:
+            for product in pathway["products"]:
+                if product["yield"] > 0:
+                    available[product["nuclide"]].append(count * product["yield"])
+    available = {name: math.fsum(amounts) for name, amounts in available.items()}
+    if any(not math.isfinite(amount) for amount in available.values()):
+        raise ArithmeticError("pathway production produces a non-finite available inventory")
+
     lines = ["flowchart LR"]
     for index, name in enumerate(order):
-        escaped = name.replace('"', "&quot;")
-        lines.append(f'  n{index}["{escaped}"]')
+        mass = ending_inventory[name] / AVOGADRO * nuclides[name]["atomic_mass_u"]
+        if not math.isfinite(mass):
+            raise ArithmeticError("pathway propagation produces a non-finite inventory mass")
+        lines.append(f'  n{index}["{html.escape(name)}<br/>{mass:.8g} g"]')
     indexes = {name: index for index, name in enumerate(order)}
-    for pathway in pathways:
-        targets = [p["nuclide"] for p in pathway["products"] if p["nuclide"] in indexes]
-        label = (
-            pathway["process"].replace("&", "&amp;")
+    for pathway_index, (pathway, count) in enumerate(zip(pathways, events)):
+        if pathway["kind"] not in enabled_kinds:
+            continue
+        denominator = available[pathway["parent"]]
+        percentage = f"{count / denominator * 100:.8g}%" if denominator else "N/A"
+        process = (
+            html.escape(pathway["process"])
             .replace("|", "&#124;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
+            .replace("`", "&#96;")
             .replace("\n", " ")
+            .replace("\r", " ")
         )
-        for target in targets:
+        kind = " decay" if pathway["kind"] == "decay" else ""
+        targets = [p for p in pathway["products"] if p["yield"] > 0]
+        if not targets:
+            sink = f"s{pathway_index}"
+            lines.append(f'  {sink}["Untracked sink"]')
             lines.append(
-                f"  n{indexes[pathway['parent']]} -->|{label}| n{indexes[target]}"
+                f'  n{indexes[pathway["parent"]]} -->|"{process}{kind}: {percentage}"| {sink}'
+            )
+        for product in targets:
+            lines.append(
+                f'  n{indexes[pathway["parent"]]} -->|"{process}{kind}: {percentage}; '
+                f'yield {product["yield"]:.8g}"| n{indexes[product["nuclide"]]}'
             )
     return "\n".join(lines)
 
@@ -420,10 +451,10 @@ def calculate(input_data, dataset):
     for name in order:
         inventory.setdefault(name, 0.0)
 
-    exit_inventory, irradiation_energy = _propagate(
+    exit_inventory, irradiation_energy, irradiation_events = _propagate(
         inventory, nuclides, pathways, irradiation, {"decay", "reaction"}
     )
-    cooled_inventory, cooling_energy = _propagate(
+    cooled_inventory, cooling_energy, cooling_events = _propagate(
         exit_inventory, nuclides, pathways, cooling, {"decay"}
     )
 
@@ -452,6 +483,16 @@ def calculate(input_data, dataset):
         irradiation_summary["total_energy_released_mev"]
         + cooling_summary["total_energy_released_mev"]
     )
+    flowcharts = {
+        "irradiation": _flowchart(
+            order, pathways, inventory, exit_inventory, nuclides, irradiation_events,
+            {"decay", "reaction"},
+        ),
+        "cooling": _flowchart(
+            order, pathways, exit_inventory, cooled_inventory, nuclides, cooling_events,
+            {"decay"},
+        ),
+    }
     return {
         "estimate_type": "first-pass educational estimate",
         "dataset": {"name": dataset["name"], "version": dataset["version"]},
@@ -472,7 +513,8 @@ def calculate(input_data, dataset):
             }
             for pathway in pathways
         ],
-        "flowchart": _flowchart(order, pathways),
+        "flowchart": flowcharts["irradiation"],
+        "flowcharts": flowcharts,
         "energy": {
             "irradiation": irradiation_summary,
             "cooling": cooling_summary,
@@ -491,11 +533,20 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = calculate(_load_json(args.input), _load_json(args.dataset))
-    except (InputError, ArithmeticError) as error:
+        output = Path(__file__).resolve().with_name("flowcharts.md")
+        output.write_text(
+            "# Nuclide flowcharts\n\n"
+            "## Irradiation (reactor exit)\n\n"
+            f"```mermaid\n{result['flowcharts']['irradiation']}\n```\n\n"
+            "## Cooling (after cooling)\n\n"
+            f"```mermaid\n{result['flowcharts']['cooling']}\n```\n",
+            encoding="utf-8",
+        )
+    except (InputError, ArithmeticError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    json.dump(result, sys.stdout, indent=2, sort_keys=True, allow_nan=False)
-    sys.stdout.write("\n")
+    for gap in result["data_gaps"]:
+        print(f"data gap: {gap}", file=sys.stderr)
     return 0
 
 

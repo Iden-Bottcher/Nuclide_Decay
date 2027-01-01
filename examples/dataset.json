@@ -9,6 +9,7 @@
       "decay_data_available": true,
       "decay_modes": [
         {
+          "type": "alpha",
           "branch_fraction": 1.0,
           "products": [{"nuclide": "Th-231", "yield": 1.0}],
           "energy_mev": 4.679
@@ -33,6 +34,7 @@
       "decay_data_available": true,
       "decay_modes": [
         {
+          "type": "alpha",
           "branch_fraction": 1.0,
           "products": [{"nuclide": "Th-234", "yield": 1.0}],
           "energy_mev": 4.270
