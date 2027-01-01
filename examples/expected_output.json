@@ -28,7 +28,7 @@
           "events": 79961.10093780824,
           "kind": "decay",
           "nuclide": "U-235",
-          "process": "decay-1"
+          "process": "alpha"
         },
         {
           "energy_mev": 1008953.3438095498,
@@ -36,7 +36,7 @@
           "events": 236288.83929966038,
           "kind": "decay",
           "nuclide": "U-238",
-          "process": "decay-1"
+          "process": "alpha"
         }
       ],
       "total_energy_released_j": 2.2159566197811663e-07,
@@ -51,7 +51,7 @@
           "events": 39980.55046890412,
           "kind": "decay",
           "nuclide": "U-235",
-          "process": "decay-1"
+          "process": "alpha"
         },
         {
           "energy_mev": 504476.6719047749,
@@ -59,7 +59,7 @@
           "events": 118144.41964983019,
           "kind": "decay",
           "nuclide": "U-238",
-          "process": "decay-1"
+          "process": "alpha"
         }
       ],
       "total_energy_released_j": 1.1079783098905831e-07,
@@ -69,7 +69,11 @@
     "total_energy_released_mev": 2074637.002646332
   },
   "estimate_type": "first-pass educational estimate",
-  "flowchart": "flowchart LR\n  n0[\"U-235\"]\n  n1[\"U-238\"]\n  n2[\"Th-231\"]\n  n3[\"Th-234\"]\n  n0 -->|decay-1| n2\n  n1 -->|decay-1| n3",
+  "flowchart": "flowchart LR\n  n0[\"U-235<br/>0.5 g\"]\n  n1[\"U-238<br/>9.5 g\"]\n  n2[\"Th-231<br/>1.5338331e-17 g\"]\n  n3[\"Th-234<br/>4.5915475e-17 g\"]\n  n0 -->|\"alpha decay: 3.1208788e-15%; yield 1\"| n2\n  n1 -->|\"alpha decay: 4.9159599e-16%; yield 1\"| n3",
+  "flowcharts": {
+    "cooling": "flowchart LR\n  n0[\"U-235<br/>0.5 g\"]\n  n1[\"U-238<br/>9.5 g\"]\n  n2[\"Th-231<br/>4.6014992e-17 g\"]\n  n3[\"Th-234<br/>1.3774643e-16 g\"]\n  n0 -->|\"alpha decay: 6.2417576e-15%; yield 1\"| n2\n  n1 -->|\"alpha decay: 9.8319198e-16%; yield 1\"| n3",
+    "irradiation": "flowchart LR\n  n0[\"U-235<br/>0.5 g\"]\n  n1[\"U-238<br/>9.5 g\"]\n  n2[\"Th-231<br/>1.5338331e-17 g\"]\n  n3[\"Th-234<br/>4.5915475e-17 g\"]\n  n0 -->|\"alpha decay: 3.1208788e-15%; yield 1\"| n2\n  n1 -->|\"alpha decay: 4.9159599e-16%; yield 1\"| n3"
+  },
   "inventory": {
     "after_cooling": {
       "Th-231": {
@@ -121,7 +125,7 @@
       "energy_mev_per_event": 4.679,
       "from": "U-235",
       "kind": "decay",
-      "process": "decay-1",
+      "process": "alpha",
       "products": [
         {
           "nuclide": "Th-231",
@@ -134,7 +138,7 @@
       "energy_mev_per_event": 4.27,
       "from": "U-238",
       "kind": "decay",
-      "process": "decay-1",
+      "process": "alpha",
       "products": [
         {
           "nuclide": "Th-234",

@@ -22,9 +22,11 @@ python3 nuclide_decay.py --input examples/input.json --dataset examples/dataset.
 python3 -m unittest discover -s tests -v
 ```
 
-The CLI writes JSON to standard output and returns exit status 2 with an error
-on invalid input or dataset. `examples/expected_output.json` records key
-expected values from the bundled example's complete output.
+The CLI writes `flowcharts.md` next to `nuclide_decay.py`, replacing any
+existing file. Open it on GitHub to render the two Mermaid diagrams. It
+reports data gaps on standard error and returns exit status 2 for invalid
+input, calculation failures, or file errors. `examples/expected_output.json`
+records the complete Python API result for the bundled example.
 Malformed UTF-8 and duplicate JSON object keys are rejected.
 
 ## Input specification
@@ -73,7 +75,9 @@ Each nuclide record contains:
 - `id`: unique nuclide identifier; `atomic_mass_u`: positive atomic mass in u.
 - `half_life_s`: positive half-life in seconds or `null` for a stable nuclide.
 - `decay_data_available`: boolean; `decay_modes`: array of
-  `{branch_fraction, products, energy_mev}` records. Decay branches must sum to
+  `{type, branch_fraction, products, energy_mev}` records. `type` is a
+  required nonempty string such as `alpha` or `beta`; existing datasets must
+  add it to every decay mode. Decay branches must sum to
   one for a radioactive nuclide when decay data are available. An empty
   `products` array represents an untracked sink.
 - `reaction_data_available`: boolean; `reactions`: array of records with a
@@ -94,12 +98,23 @@ or add an energy contribution.
 
 ## Results and conventions
 
-Output inventories are provided at reactor exit and after cooling in atoms,
-moles, and grams, with elapsed time in seconds. The output includes a Mermaid
-pathway flowchart, all modeled pathway rates, energy contributions and event
-counts by pathway and stage, stage totals and an irradiation-plus-cooling
-total, the dataset name/version, assumptions, and data gaps. No pathways or
-small inventories are hidden.
+The first flowchart shows irradiation, including both reactions and decay; the
+second shows decay during cooling. Each nuclide appears once per chart, with
+its total mass in grams at the end of that stage, including contributions from
+all pathways. Arrows are labeled with the process and percentage of parent
+atoms that underwent it during that stage. The denominator is all parent
+atoms available during the stage: its starting inventory plus all atoms
+produced during the stage, including recycled atoms and product yields. A
+zero denominator is shown as `N/A`. The same event percentage appears on
+every product arrow for a multi-product pathway; the arrow also shows that
+product's yield per event. Product-free pathways lead to untracked sinks.
+
+The `calculate(input_data, dataset)` Python API continues to return detailed
+inventories in atoms, moles, and grams, elapsed times, both Mermaid flowcharts,
+modeled pathway rates, energy contributions and event counts by pathway and
+stage, energy totals, dataset name/version, assumptions, and data gaps.
+`flowchart` remains an alias for the irradiation chart. No supported pathways
+or small inventories are hidden.
 
 Energy values are the dataset's nuclear energy released per event (MeV),
 converted to joules; they are **not** estimates of heat deposited in the
